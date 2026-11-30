@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+/.venv/
+
+/data/
+/data4md/
+/prepared_md_inputs/
+/prepared_newprot/
+/md_components/
+/md_heme/
+/mmpbsa_*/
+/gmx_MMPBSA_md2_local.sh
+*.log
+*.out
+*.err

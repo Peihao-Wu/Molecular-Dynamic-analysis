@@ -1,0 +1,53 @@
+{
+  "receptors": {
+    "CAR_1XVP": {
+      "remove": {
+        "CID": "Remove the deposited CAR ligand for docking test compounds.",
+        "F15": "Remove deposited fatty acid from the isolated CAR model."
+      },
+      "pdb_id": "1XVP",
+      "aliases": [
+        "CAR"
+      ]
+    },
+    "CYP2E1_3LC4": {
+      "keep": {
+        "HEM": "Retain the catalytic heme cofactor."
+      },
+      "remove": {
+        "LC4": "Remove the deposited inhibitor for docking test compounds."
+      },
+      "pdb_id": "3LC4",
+      "aliases": [
+        "CYP2E1"
+      ],
+      "p450_axial_cys": {
+        "CYP:A:437": "Axial cysteine thiolate at HEM Fe. Use the Meeko CYX- template after verifying atoms and geometry.",
+        "CYS:A:437": "Axial cysteine thiolate at HEM Fe. Use the Meeko CYX- template after verifying atoms and geometry.",
+        "CYP:B:437": "Axial cysteine thiolate at HEM Fe. Use the Meeko CYX- template after verifying atoms and geometry.",
+        "CYS:B:437": "Axial cysteine thiolate at HEM Fe. Use the Meeko CYX- template after verifying atoms and geometry."
+      }
+    },
+    "FOXO1_3COA": {
+      "remove": {
+        "CA": "Use the isolated DNA-binding domain and omit deposited calcium as a modeling choice."
+      },
+      "pdb_id": "3COA",
+      "aliases": [
+        "FOXO1"
+      ]
+    },
+    "PPAR_6C5Q": {
+      "remove": {
+        "EKS": "Remove the deposited ligand for docking test compounds."
+      },
+      "replace_cso_with_cys": {
+        "CSO:A:285": "Use a reduced Cys285 model for this screen."
+      },
+      "pdb_id": "6C5Q",
+      "aliases": [
+        "PPAR"
+      ]
+    }
+  }
+}
