@@ -193,7 +193,7 @@ bash ./run_md_reports.sh data4md/md-run-CYP2E1补跑批次
 | 5 | 蛋白–配体氢键时间线 |
 | 6 | MM/PBSA 分项能量与残基分解 |
 
-当项目根目录的 `gmx_MMPBSA_md2_local.sh` 可执行且依赖完整时，完整流程和报告流程会自动启用 MM/PBSA。也可用 `MD_MMPBSA_BIN` 指定可执行路径。缺少某项数据时，对应图页和 `figure_manifest.csv` 会记录原因。完整参数见 [高级报告使用说明](高级报告_使用说明.md)。
+完整流程和报告流程会自动查找可执行的 MM/PBSA 程序，按顺序查找项目根目录、同一用户的 `~/workdir/md2/gmx_MMPBSA_md2_local.sh`、选定 Conda 环境和 `PATH`。也可用 `MD_MMPBSA_BIN` 指定可执行路径。提交时的 `[MM/PBSA]` 行会显示选中的程序或缺失原因。缺少程序、完整轨迹或计算失败时，图 6 和 `figure_manifest.csv` 会记录原因。完整参数见 [高级报告使用说明](高级报告_使用说明.md)。
 
 ## 6. 运行状态和常见问题
 
