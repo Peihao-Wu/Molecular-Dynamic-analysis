@@ -34,6 +34,8 @@ def frame_hbonds(data, frame_time):
 
 CONTACT_COLOR = "#0c828f"
 HBOND_COLOR = "#319168"
+HEME_COLOR = "#70439a"
+HEME_IRON_COLOR = "#4c275d"
 CONTACT_CUTOFF_A = 4.0
 
 
@@ -175,6 +177,8 @@ def render_pocket(pdb, hbonds, *, docking=False):
         cmd.load(str(pdb), "complex")
         cmd.select("ligand", "complex and resn LIG and not hydro")
         cmd.select("receptor_atoms", "complex and not resn LIG+HEM")
+        cmd.select("heme", "complex and resn HEM and not hydro")
+        has_heme = bool(cmd.count_atoms("heme"))
         ligand = cmd.get_model("ligand").atom
         if not ligand:
             raise ValueError("LIG has no heavy atoms in the pocket structure")
@@ -196,10 +200,14 @@ def render_pocket(pdb, hbonds, *, docking=False):
         cmd.set_color("bond_green", list(to_rgb(HBOND_COLOR)))
         cmd.color("protein_blue", "receptor_atoms")
         cmd.color("residue_charcoal", "focus and elem C")
-        cmd.color("lightblue", "complex and resn HEM and elem C")
         cmd.color("ligand_orange", "ligand and elem C")
         cmd.color("red", "elem O")
         cmd.color("marine", "elem N")
+        if has_heme:
+            cmd.set_color("heme_purple", list(to_rgb(HEME_COLOR)))
+            cmd.set_color("heme_iron", list(to_rgb(HEME_IRON_COLOR)))
+            cmd.color("heme_purple", "heme and elem C")
+            cmd.color("heme_iron", "heme and elem Fe")
         cmd.set("cartoon_color", "protein_blue", "receptor_atoms")
         cmd.set("surface_color", "pocket_surface", "focus")
         cmd.bg_color("white")
@@ -228,7 +236,14 @@ def render_pocket(pdb, hbonds, *, docking=False):
 
         cmd.set("stick_radius", .14)
         cmd.viewport(*zoom_size)
-        cmd.zoom("focus or ligand", 1.25, complete=1)
+        # Fit the cofactor as well as the ligand and contacts so it stays in view.
+        if has_heme:
+            heme_plane = "heme and name NA+NB+NC+ND"
+            if docking and cmd.count_atoms(heme_plane) == 4:
+                cmd.orient(heme_plane)
+            cmd.zoom("focus or ligand or heme", 2.0, complete=1)
+        else:
+            cmd.zoom("focus or ligand", 1.25, complete=1)
         cmd.hide("everything", "all")
         cmd.show("cartoon", "receptor_atoms")
         zoom_backdrop = render_layer(cmd, folder, zoom_size)
@@ -236,7 +251,16 @@ def render_pocket(pdb, hbonds, *, docking=False):
         cmd.show("surface", "focus")
         zoom_surface = render_layer(cmd, folder, zoom_size)
         cmd.hide("everything", "all")
-        cmd.show("sticks", "focus or resn HEM")
+        layers = [(zoom_backdrop, .23), (zoom_surface, .16)]
+        if has_heme:
+            cmd.show("sticks", "heme")
+            cmd.show("spheres", "heme and elem Fe")
+            cmd.set("sphere_scale", .24, "heme and elem Fe")
+            cmd.set("stick_radius", .19)
+            layers.append((render_layer(cmd, folder, zoom_size), 1))
+            cmd.hide("everything", "all")
+            cmd.set("stick_radius", .14)
+        cmd.show("sticks", "focus")
         for index, contact in enumerate(displayed, 1):
             name = f"contact_{index}"
             cmd.distance(name, f"complex and id {contact.receptor.id}", f"complex and id {contact.ligand.id}",
@@ -251,8 +275,7 @@ def render_pocket(pdb, hbonds, *, docking=False):
         cmd.show("sticks", "ligand")
         cmd.set("stick_radius", .32)
         zoom_ligand = render_layer(cmd, folder, zoom_size)
-        zoom = compose_layers(zoom_size, (zoom_backdrop, .23), (zoom_surface, .16),
-                              (zoom_contact, 1), (zoom_ligand, 1))
+        zoom = compose_layers(zoom_size, *layers, (zoom_contact, 1), (zoom_ligand, 1))
         points = marker_positions(cmd, folder, zoom_size, [(c.label, c.receptor) for c in displayed]) if displayed else []
 
     fig = plt.figure(figsize=(10.4, 7.25 if docking else 5.25))
@@ -272,6 +295,10 @@ def render_pocket(pdb, hbonds, *, docking=False):
     width, height = zoom_size
     axes[1].set_xlim(-.145*width, 1.145*width)
     draw_contact_labels(axes[1], points, width, height)
+    if has_heme:
+        axes[1].legend(handles=[Line2D([0], [0], color=HEME_COLOR, lw=2, label="HEM"),
+                               Line2D([0], [0], color=HEME_IRON_COLOR, marker="o", ls="none", label="Fe")],
+                       loc="lower left", ncol=2, fontsize=8, framealpha=.9)
     if not displayed:
         axes[1].text(.5, .07, "No protein heavy-atom contacts within 4 Å", transform=axes[1].transAxes,
                      ha="center", color="#405666", fontsize=8)
@@ -326,6 +353,8 @@ def docking_figure(work, pose, row):
             pdb = complex_pdb
         if not pdb.is_file():
             raise FileNotFoundError(pdb)
+        heme_in_pose = any(line.startswith(("ATOM  ", "HETATM")) and line[17:20] == "HEM"
+                           for line in pdb.read_text().splitlines())
         fig, contacts = render_pocket(pdb, (), docking=True)
     csv_table(work / "docking_contacts.csv", ("residue", "receptor_atom", "ligand_atom", "distance_A", "shown"),
               ((c.label, c.receptor.name, c.ligand.name, f"{c.distance:.3f}", int(i < 6))
@@ -346,8 +375,10 @@ def docking_figure(work, pose, row):
         ("Closest receptor contact (Å)", f"{float(nearest):.2f}" if nearest else "—"),
         ("Protein contact residues", str(len(contacts))),
     ]
-    if row.get("heme_fe_distance_A"):
+    if heme_in_pose and row.get("heme_fe_distance_A"):
         metrics.append(("Closest HEM Fe contact (Å)", f"{float(row['heme_fe_distance_A']):.2f}"))
+    elif not heme_in_pose and (row.get("heme_fe_distance_A") or (row.get("target") or "").upper().startswith("CYP2E1")):
+        metrics.append(("HEM in saved pose", "Absent"))
     if row.get("contacts_under_2A"):
         metrics.append(("Atom pairs closer than 2.0 Å", str(row["contacts_under_2A"])))
     summary.set_title("Docking summary", loc="left", fontsize=10, weight="semibold", pad=3)
