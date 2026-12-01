@@ -211,6 +211,30 @@ def inspect_receptors(root, targets, policy, catalog, params, legacy):
     return inventory
 
 
+def resolve_mmpbsa(root, env, stage, setting, results_dir):
+    search_path = str(env / "bin") + os.pathsep + os.environ.get("PATH", "")
+    if setting:
+        value = os.path.expanduser(setting)
+        binary = shutil.which(value, path=search_path)
+        if not binary:
+            raise ValueError(f"Cannot execute MM/PBSA program: {value}")
+        return os.path.abspath(binary), "", ""
+    if results_dir:
+        return "", "", ""
+    if setting == "":
+        return "", "disabled", "MM/PBSA explicitly disabled by an empty MD_MMPBSA_BIN."
+    if stage not in {"full", "report"}:
+        return "", "not_requested", ""
+    launcher = "gmx_MMPBSA_md2_local.sh"
+    for candidate in (root / launcher, Path.home() / "workdir" / "md2" / launcher, "gmx_MMPBSA"):
+        if binary := shutil.which(str(candidate), path=search_path):
+            return os.path.abspath(binary), "", ""
+    return "", "program_not_found", (
+        "MM/PBSA program not found. Set MD_MMPBSA_BIN to an executable launcher or install "
+        "gmx_MMPBSA in the selected Conda environment."
+    )
+
+
 def launch(args):
     root = args.root.resolve()
     if args.reuse_docking_from and (args.resume or args.vina_dir or args.poses_dir):
@@ -258,20 +282,15 @@ def launch(args):
     energy_dir = Path(args.mmpbsa_results_dir).expanduser().resolve(strict=True) if args.mmpbsa_results_dir else None
     if energy_dir is not None and not energy_dir.is_dir():
         raise ValueError("--mmpbsa-results-dir must be a directory")
-    energy_setting = args.mmpbsa_bin
-    if energy_setting is None and energy_dir is None and args.stage in {"full", "report"}:
-        launcher = root / "gmx_MMPBSA_md2_local.sh"
-        if os.access(launcher, os.X_OK):
-            energy_setting = str(launcher)
-    energy_bin = ""
-    if energy_setting:
-        setting = os.path.expanduser(energy_setting)
-        if os.path.sep in setting:
-            energy_bin = os.path.abspath(setting)
-        else:
-            energy_bin = shutil.which(setting, path=str(env / "bin") + os.pathsep + os.environ["PATH"]) or ""
-        if not energy_bin or not os.access(energy_bin, os.X_OK):
-            raise ValueError(f"Cannot execute MM/PBSA program: {setting}")
+    energy_bin, energy_status, energy_detail = resolve_mmpbsa(
+        root, env, args.stage, args.mmpbsa_bin, energy_dir
+    )
+    if energy_bin:
+        print(f"[MM/PBSA] executable: {energy_bin}", flush=True)
+    elif energy_dir:
+        print(f"[MM/PBSA] import: {energy_dir}", flush=True)
+    elif energy_detail:
+        print(f"[MM/PBSA] {energy_detail}", flush=True)
     vina = existing(args.vina_dir, "vina_manifest.csv", "vina_docking_summary.csv", "receptor_sources.csv")
     poses = existing(args.poses_dir, "selected_poses.csv")
     systems = existing(args.systems_dir, "system_summary.csv")
@@ -418,13 +437,12 @@ def launch(args):
         report_workers=args.report_workers, analysis_max_frames=args.analysis_max_frames,
         report_require_complete=args.report_require_complete,
         mmpbsa_bin=energy_bin, mmpbsa_results_dir=str(energy_dir or ""),
+        mmpbsa_status=energy_status, mmpbsa_detail=energy_detail,
         mmpbsa_frames=args.mmpbsa_frames, mmpbsa_start_fraction=args.mmpbsa_start_fraction,
     )
     write_json(run / "config.json", config)
     write_csv(run / "pairs.csv", ("pair", "target", "ligand"), pairs)
     print(f"Run: {run}", flush=True)
-    if energy_bin:
-        print(f"MM/PBSA: {energy_bin}", flush=True)
     prep = submit(run, config, "prepare", args.prep_threads, args.prep_time, args.partition)
     print(f"prepare: {prep}", flush=True)
     write_json(run / "jobs.json", [("prepare", prep)])
@@ -569,7 +587,7 @@ def report(run, cfg):
                "--salt-m", str(cfg["salt"]),
                "--mmpbsa-frames", str(cfg.get("mmpbsa_frames", 50)),
                "--mmpbsa-start-fraction", str(cfg.get("mmpbsa_start_fraction", .5))]
-    for key in ("mmpbsa_bin", "mmpbsa_results_dir", "component_params_dir"):
+    for key in ("mmpbsa_bin", "mmpbsa_results_dir", "mmpbsa_status", "mmpbsa_detail", "component_params_dir"):
         if cfg.get(key):
             command += ["--" + key.replace("_", "-"), cfg[key]]
     for key, option, marker in (

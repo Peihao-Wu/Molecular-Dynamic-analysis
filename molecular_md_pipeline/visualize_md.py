@@ -165,8 +165,10 @@ def trajectories(pair, args, out, pose_dir=None, systems_dir=None, *, target="")
                                 args.mmpbsa_start_fraction, args.salt_m,
                                 target=target, component_params_dir=args.component_params_dir,
                             )
+                        elif args.mmpbsa_bin and not binary:
+                            raise ValueError(f"MM/PBSA executable is not available on the report node: {args.mmpbsa_bin}")
                         else:
-                            raise ValueError("Executable, matching topology or imported result missing")
+                            raise ValueError("Matching topology or imported MM/PBSA result missing")
                     except (OSError, ValueError, RuntimeError) as exc:
                         data["binding_energy_detail"] = str(exc)
         try:
@@ -241,6 +243,14 @@ def report_pair(task):
     file = args.out / "pdf" / f"{pair}.pdf"
     data, message = trajectories(pair, args, args.out, pose, system, target=item.get("target", ""))
     plotted = data or {}
+    energy_requested = bool(args.mmpbsa_bin or args.mmpbsa_results_dir)
+    energy_status = "complete"
+    energy_detail = ""
+    if "binding_energy" not in plotted:
+        energy_status = "requested_unavailable" if energy_requested else getattr(args, "mmpbsa_status", "not_requested")
+        energy_detail = plotted.get("binding_energy_detail") or getattr(args, "mmpbsa_detail", "")
+        if energy_requested and not energy_detail:
+            energy_detail = message or "MM/PBSA requires a usable production trajectory and matching topology."
     keys = {"pocket": "pocket_figure", "conformations": "conformation_figure"}
     work = args.out / "trajectory_data" / pair
     work.mkdir(parents=True, exist_ok=True)
@@ -263,7 +273,7 @@ def report_pair(task):
             if image is None:
                 missing.append(key)
                 if key == "binding_energy":
-                    reason = plotted.get("binding_energy_detail") or "MM/PBSA results are unavailable for this pair."
+                    reason = energy_detail or "MM/PBSA results are unavailable for this pair."
                 elif key == "pocket":
                     reason = pocket_issue
                 else:
@@ -289,11 +299,8 @@ def report_pair(task):
         values = plotted.get(data_key)
         details[name] = f"{values[:, column].mean():.6g}" if values is not None and values.shape[1] > column else ""
     details["analysis_notes"] = message
-    details["binding_energy_status"] = (
-        "complete" if "binding_energy" in plotted else
-        "requested_unavailable" if args.mmpbsa_bin or args.mmpbsa_results_dir else "not_requested"
-    )
-    details["binding_energy_detail"] = plotted.get("binding_energy_detail", "")
+    details["binding_energy_status"] = energy_status
+    details["binding_energy_detail"] = energy_detail
     return [pair, details["pdf"], "pocket_figure" in plotted, "overview" in plotted, message,
             "overview" in plotted, False, rmsd_issue(system_info, plotted, message),
             "ligand_rmsd" in plotted], details
@@ -315,6 +322,8 @@ def main():
     parser.add_argument("--temperature", type=float, default=300)
     parser.add_argument("--mmpbsa-bin", default="")
     parser.add_argument("--mmpbsa-results-dir", default="")
+    parser.add_argument("--mmpbsa-status", default="not_requested")
+    parser.add_argument("--mmpbsa-detail", default="")
     parser.add_argument("--component-params-dir", type=Path)
     parser.add_argument("--mmpbsa-frames", type=int, default=50)
     parser.add_argument("--mmpbsa-start-fraction", type=float, default=.5)
